@@ -1,48 +1,51 @@
-import cv2
-import numpy as np
-from cv2 import dnn_superres
 import streamlit as st
 
-# Create the SR object
-sr = dnn_superres.DnnSuperResImpl_create()
+from upscaler import MODELS, decode_image, encode_png, load_model
 
-# Load the desired model
-model_path_1 = "EDSR_x4.pb"
-model_path_2 = "LapSRN_x8.pb"
-model_selection = st.selectbox("Select Model", ["EDSR x4", "LapSRN x8"])
-if model_selection == "EDSR x4":
-    sr.readModel(model_path_1)
-    sr.setModel("edsr", 4)
-elif model_selection == "LapSRN x8":
-    sr.readModel(model_path_2)
-    sr.setModel("lapsrn", 8)
 
-# Function to upscale the image
-def upscale_image(image):
-    result = sr.upsample(image)
-    return result
+@st.cache_resource
+def get_model(label):
+    # Load each model once, not on every click.
+    return load_model(label)
 
-# Streamlit app
+
 def main():
+    model_selection = st.selectbox("Select Model", list(MODELS))
     st.title("Image Upscaling with " + model_selection)
-    
+
     # File uploader
     uploaded_file = st.file_uploader("Upload an image", type=["jpg", "jpeg", "png"])
-    
+
     if uploaded_file is not None:
-        # Read the uploaded image
-        image = cv2.imdecode(np.frombuffer(uploaded_file.read(), np.uint8), 1)
-        
+        try:
+            image = decode_image(uploaded_file.read())
+        except ValueError as err:
+            st.error(str(err))
+            return
+
         # Upscale the image
-        upscaled_image = upscale_image(image)
-        
-        # Display the original and upscaled images
-        st.image([image, upscaled_image], caption=["Original Image", "Upscaled Image"], width=300)
-        
-        # Save the upscaled image
+        upscaled_image = get_model(model_selection).upsample(image)
+
+        # OpenCV images are BGR, so tell Streamlit; otherwise reds and blues swap.
+        st.image(
+            [image, upscaled_image],
+            caption=[
+                f"Original Image ({image.shape[1]}x{image.shape[0]})",
+                f"Upscaled Image ({upscaled_image.shape[1]}x{upscaled_image.shape[0]})",
+            ],
+            width=300,
+            channels="BGR",
+        )
+
+        # The download button needs file bytes, not a raw pixel array.
         st.markdown("### Download Upscaled Image")
-        st.download_button("Download", upscaled_image, file_name="upscaled_image.png")
-    
+        st.download_button(
+            "Download",
+            encode_png(upscaled_image),
+            file_name="upscaled_image.png",
+            mime="image/png",
+        )
+
+
 if __name__ == "__main__":
     main()
-
