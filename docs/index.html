@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image upscaling with EDSR and LapSRN</title>
+<meta name="description" content="A small Streamlit app that makes a photo four or eight times larger with two pretrained neural networks, EDSR and LapSRN. Real before and after crops and timings.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#161c1a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 4 4%22%3E%3Crect width=%222%22 height=%222%22 fill=%22%239fc7b8%22/%3E%3Crect x=%222%22 y=%222%22 width=%222%22 height=%222%22 fill=%22%23e3e2da%22/%3E%3Crect x=%222%22 width=%222%22 height=%222%22 fill=%22%2333403c%22/%3E%3Crect y=%222%22 width=%222%22 height=%222%22 fill=%22%2333403c%22/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/stack-sans-headline-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/stack-sans-text.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face {
+  font-family: "Stack Sans Headline";
+  src: url("fonts/stack-sans-headline-300.woff2") format("woff2");
+  font-weight: 300; font-display: swap;
+}
+@font-face {
+  font-family: "Stack Sans Text";
+  src: url("fonts/stack-sans-text.woff2") format("woff2");
+  font-weight: 400 500; font-display: swap;
+}
+:root {
+  --bg: #161c1a;
+  --surface: #1f2725;
+  --surface-2: #28322f;
+  --surface-3: #33403c;
+  --ink: #e3e2da;
+  --muted: #a3a9a2;
+  --accent: #9fc7b8;
+  --accent-ink: #161c1a;
+  --bone: #e3e2da;
+  --gap: 8px;
+  --pad: 22px;
+  --edge: 24px;
+  --display: "Stack Sans Headline", "Stack Sans Text", system-ui, sans-serif;
+  --text: "Stack Sans Text", system-ui, sans-serif;
+  --step-small: 0.875rem;
+  --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+  --step-lead: clamp(1.25rem, 1.1rem + 0.7vw, 1.625rem);
+  --step-head: clamp(2rem, 1.3rem + 3.2vw, 4rem);
+  --step-giant: clamp(3.25rem, 9.4vw, 9rem);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 400 var(--step-body)/1.5 var(--text);
+  overflow-x: hidden;
+}
+::selection { background: var(--accent); color: var(--accent-ink); }
+img { display: block; max-width: 100%; }
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 300; letter-spacing: -0.022em; line-height: 1.05; margin: 0; text-wrap: balance; }
+p { margin: 0; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+.skip { position: absolute; left: -999px; top: 0; background: var(--accent); color: var(--accent-ink); padding: 12px 16px; z-index: 10; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip:focus { left: var(--edge); top: var(--edge); }
+.wrap { padding: 0 var(--edge); }
+.tile { background: var(--surface); padding: var(--pad); position: relative; overflow: hidden; }
+.pix { image-rendering: pixelated; }
+.cover { width: 100%; height: 100%; object-fit: cover; }
+
+/* Hero board */
+.board {
+  display: grid; gap: var(--gap); padding: var(--edge);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: auto 64px minmax(520px, calc(100svh - 270px));
+}
+.name { grid-column: 1 / -1; min-height: 170px; display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: 0 var(--pad); background: var(--surface); }
+.name p { font-size: var(--step-lead); line-height: 1.3; max-width: 19ch; }
+.name h1 { font-size: var(--step-giant); letter-spacing: -0.04em; white-space: nowrap; line-height: 1; }
+.links { grid-column: span 3; padding: 0; background: var(--surface-2); }
+.links a {
+  display: block; height: 100%; padding: 18px var(--pad); text-decoration: none; font-size: 1rem;
+  transition: background-color 0.3s var(--ease), color 0.3s var(--ease);
+}
+.links a:hover { background: var(--surface-3); }
+.rail-left { grid-column: 1 / 3; display: grid; grid-template-rows: 1fr auto; gap: var(--gap); min-height: 0; }
+.rail-left .pic { padding: 0; min-height: 0; }
+.rail-left .pic img { height: 100%; }
+.facts { list-style: none; margin: 0; padding: var(--pad); background: var(--surface); font-size: var(--step-small); line-height: 1.45; }
+.facts li + li { margin-top: 6px; }
+.centre { grid-column: 3 / 11; padding: 0; min-height: 0; margin: 0; }
+.centre img { position: absolute; inset: 0; animation: drift 24s var(--ease) infinite alternate; }
+@keyframes drift { from { transform: scale(1); } to { transform: scale(1.06) translate(-1%, -1%); } }
+.statement {
+  position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg); padding: 24px var(--pad) 26px;
+  font-size: clamp(1.375rem, 2.1vw, 2.125rem); line-height: 1.3; max-width: 100%;
+}
+.statement p { max-width: 34ch; }
+.centre figcaption { position: absolute; top: 14px; right: 16px; background: var(--bg); padding: 4px 10px; font-size: var(--step-small); color: var(--ink); }
+.rail-right { grid-column: 11 / 13; display: grid; grid-template-rows: repeat(5, 1fr); gap: var(--gap); min-height: 0; }
+.rail-right > * { padding: 16px 18px; font-size: 1rem; line-height: 1.35; }
+.rail-right .r1 { background: #3d4a46; }
+.rail-right .r2 { background: #33403c; }
+.rail-right .r3 { background: #2b3532; }
+.rail-right .r4 { background: #232c2a; }
+.rail-right strong { display: block; font-family: var(--display); font-weight: 300; font-size: clamp(1.25rem, 1.6vw, 1.75rem); letter-spacing: -0.02em; }
+.action {
+  background: var(--accent); color: var(--accent-ink); text-decoration: none; display: flex; flex-direction: column; justify-content: space-between;
+  font-weight: 500; transition: background-color 0.3s var(--ease);
+}
+.action:hover { background: #b6d8cb; }
+.action svg { align-self: flex-end; transition: transform 0.4s var(--ease); }
+.action:hover svg { transform: translate(4px, -4px); }
+
+/* Marquee */
+
+section { padding: 140px 0 0; }
+.sec-head { max-width: 46rem; margin-bottom: 32px; }
+.sec-head h2 { font-size: var(--step-head); margin-bottom: 16px; }
+.sec-head p { color: var(--ink); max-width: 62ch; }
+
+/* Showcase */
+.show { display: grid; grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); background: var(--surface); }
+.stage { position: relative; background: #121715; aspect-ratio: 448 / 296; overflow: hidden; }
+.stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stage .top { clip-path: inset(0 0 0 var(--cut, 50%)); }
+.stage .seam { position: absolute; top: 0; bottom: 0; left: var(--cut, 50%); width: 3px; margin-left: -1px; background: var(--accent); pointer-events: none; }
+.stage .tag { position: absolute; top: 12px; background: var(--bg); padding: 4px 10px; font-size: var(--step-small); }
+.stage .tag.l { left: 12px; } .stage .tag.r { right: 12px; }
+.controls { background: var(--surface-2); padding: 12px 0; display: flex; flex-direction: column; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px var(--pad); }
+.row + .row { border-top: 0; }
+.row:nth-child(even) { background: #2d3835; }
+.row label, .row .k { font-size: var(--step-small); color: var(--ink); }
+.seg { display: inline-flex; gap: 4px; }
+.seg button {
+  font: 500 var(--step-small)/1 var(--text); color: var(--ink); background: var(--surface); border: 0; padding: 0 12px; min-height: 40px; min-width: 44px; cursor: pointer;
+  transition: background-color 0.25s var(--ease), color 0.25s var(--ease), transform 0.15s var(--ease);
+}
+.seg button:hover { background: var(--surface-3); }
+.seg button:active { transform: scale(0.96); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+input[type="range"] { accent-color: var(--accent); width: 52%; min-height: 40px; cursor: ew-resize; }
+.v { font-variant-numeric: tabular-nums; font-weight: 500; }
+.controls .cfoot { margin-top: auto; padding: 16px var(--pad) 8px; font-size: var(--step-small); }
+.under { margin-top: 16px; color: var(--muted); font-size: var(--step-small); max-width: 70ch; }
+
+/* Stats */
+.stats { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+.st { padding: 28px; display: flex; flex-direction: column; justify-content: space-between; }
+.st .fig { font-family: var(--display); font-weight: 300; letter-spacing: -0.03em; line-height: 1; font-size: clamp(3.5rem, 5.4vw, 5.75rem); font-variant-numeric: tabular-nums; }
+.st p { font-size: 1rem; max-width: 30ch; }
+.st1 { grid-column: 1 / 7; height: 70vh; min-height: 460px; background: var(--accent); color: var(--accent-ink); }
+.st2wrap { grid-column: 7 / 10; padding-top: 14vh; }
+.st2wrap h2 { font-size: clamp(1.75rem, 2.4vw, 2.25rem); position: absolute; margin-top: calc(-14vh + 8px); max-width: 16ch; }
+.st2 { height: 44vh; min-height: 320px; background: var(--ink); color: var(--bg); }
+.st3 { grid-column: 10 / 13; margin-top: 26vh; height: 34vh; min-height: 280px; background: var(--surface-3); }
+
+/* Bar */
+.bar { display: flex; gap: 6px; height: 22vh; min-height: 170px; }
+.seg-b { padding: 20px; flex-basis: 0; min-width: 12%; }
+.seg-b span { font-family: var(--display); font-weight: 300; font-size: clamp(1.25rem, 2vw, 1.875rem); letter-spacing: -0.02em; }
+.b1 { background: #3d4a46; } .b2 { background: var(--surface-3); } .b3 { background: var(--accent); color: var(--accent-ink); } .b4 { background: var(--ink); color: var(--bg); }
+.bar-notes { display: flex; gap: 6px; margin-top: 14px; }
+.bar-notes p { flex-basis: 0; min-width: 12%; font-size: 1rem; padding-right: 12px; }
+.bar-notes p span { display: block; max-width: 24ch; }
+.how-head h2 { font-size: clamp(3rem, 6.4vw, 6.5rem); margin-bottom: 64px; }
+.how-app { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); margin-top: 72px; }
+.how-app figure { margin: 0; background: var(--surface); padding: 0; }
+.how-app figure img { width: 100%; height: auto; }
+.how-app figcaption { padding: 14px var(--pad) 18px; font-size: var(--step-small); }
+.fig-after { grid-column: 1 / 7; }
+.fig-before { grid-column: 7 / 13; }
+.fig-before .note { padding: 0 var(--pad) 22px; font-size: 1rem; max-width: 65ch; }
+
+/* Runs */
+.runs-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; flex-wrap: wrap; }
+.runs-head h2 { font-size: clamp(2.25rem, 4vw, 3.75rem); }
+.runs-head h2 .soft { color: var(--muted); display: block; }
+.btn {
+  display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; background: var(--accent); color: var(--accent-ink);
+  text-decoration: none; font-weight: 500; transition: background-color 0.25s var(--ease), transform 0.15s var(--ease);
+}
+.btn:hover { background: #b6d8cb; }
+.btn:active { transform: scale(0.98); }
+.runs { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 40px; margin-top: 56px; }
+.tabs { display: flex; flex-direction: column; gap: 6px; }
+.tabs button {
+  width: 150px; height: 64px; background: var(--surface-2); color: var(--ink); border: 0; text-align: left; padding: 10px 16px; cursor: pointer;
+  font: 500 1rem/1.2 var(--text); transition: background-color 0.25s var(--ease);
+}
+.tabs button small { display: block; font-weight: 400; font-size: 0.8125rem; color: var(--muted); }
+.tabs button:hover { background: var(--surface-3); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+.tabs button[aria-selected="true"] small { color: #3d4a46; }
+table { width: 100%; border-collapse: separate; border-spacing: 0 4px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 400; font-size: var(--step-small); color: var(--muted); padding: 0 16px 6px; }
+td { padding: 0 16px; height: 76px; background: var(--surface); }
+tbody tr:nth-child(even) td { background: var(--surface-2); }
+td.t { font-size: 1rem; font-weight: 500; }
+td small { display: block; font-size: 0.8125rem; color: var(--muted); font-weight: 400; }
+td.win { color: var(--accent); }
+.runs-note { margin-top: 20px; font-size: 1rem; max-width: 65ch; }
+
+/* Credits */
+.credits { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
+.credits .tile h3 { font-size: clamp(1.5rem, 2vw, 2rem); margin-bottom: 14px; }
+.credits .tile p { font-size: 1rem; }
+.credits .tile p + p { margin-top: 10px; }
+.c1 { grid-column: 1 / 5; } .c2 { grid-column: 5 / 9; } .c3 { grid-column: 9 / 13; }
+.c4 { grid-column: 1 / 8; background: var(--surface-2); } .c5 { grid-column: 8 / 13; background: var(--surface-2); }
+.credits img { width: 100%; height: 150px; object-fit: cover; margin: -22px -22px 18px; width: calc(100% + 44px); max-width: none; }
+pre { margin: 12px 0 0; padding: 16px; background: var(--bg); overflow-x: auto; line-height: 1.6; font-size: 0.875rem; }
+
+/* Footer */
+footer { padding: 140px 0 var(--edge); }
+.foot { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
+.foot .tile { min-height: 220px; display: flex; flex-direction: column; justify-content: space-between; }
+.f1 { grid-column: 1 / 5; } .f2 { grid-column: 5 / 8; } .f3 { grid-column: 8 / 10; } .f4 { grid-column: 10 / 13; }
+.f1 p:first-child { font-size: 1.5rem; line-height: 1.3; }
+.legal { font-size: 0.8125rem; color: var(--muted); }
+.foot ul { list-style: none; margin: 0; padding: 0; }
+.foot li + li { margin-top: 6px; }
+.f4 a { font-size: 1.5rem; }
+.f5 { grid-column: 1 / 9; min-height: 320px; background: var(--ink); color: var(--bg); display: flex; align-items: center; justify-content: center; }
+.f5 p { font-family: var(--display); font-weight: 300; font-size: 9vw; letter-spacing: -0.04em; line-height: 1; white-space: nowrap; }
+.f6 { grid-column: 9 / 13; min-height: 320px; font-size: 1.75rem; font-family: var(--display); font-weight: 300; }
+.f6 span { max-width: 10ch; }
+
+/* Entrances: content is visible unless the script runs */
+.js .rise { opacity: 0; transform: translateY(24px); transition: opacity 0.8s var(--ease), transform 0.8s var(--ease); transition-delay: var(--d, 0ms); }
+.js .rise.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .js .rise { opacity: 1; transform: none; transition: none; }
+  }
+
+/* Phone */
+.gh-phone { display: none; }
+@media (max-width: 860px) {
+  :root { --gap: 6px; --pad: 18px; --edge: 16px; }
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; }
+  .name { min-height: 0; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px var(--pad); }
+  .name p { font-size: 1.125rem; max-width: none; }
+  .name h1 { font-size: 11.5vw; }
+  .links { grid-column: span 1; height: 56px; }
+  .links a { padding: 16px; }
+  .centre { grid-column: 1 / -1; overflow: visible; display: flex; flex-direction: column; }
+  .centre .imgbox { position: relative; aspect-ratio: 448 / 296; overflow: hidden; }
+  .statement { position: static; font-size: 1.375rem; }
+  .rail-left { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+  .rail-left .pic { aspect-ratio: 1; }
+  .rail-right { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+  .rail-right > * { min-height: 92px; }
+  .rail-right .action { grid-column: 1 / -1; min-height: 110px; }
+  section { padding-top: 96px; }
+  .show { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .st1 { grid-column: 1 / -1; height: 56vw; min-height: 260px; }
+  .st2wrap { grid-column: 1; padding-top: 0; }
+  .st2wrap h2 { position: static; margin: 0 0 12px; }
+  .stats > h2.mobile-only { display: block; }
+  .st2 { height: auto; min-height: 240px; }
+  .st3 { grid-column: 2; margin-top: 32px; height: auto; min-height: 240px; }
+  .st { padding: 18px; }
+  .st .fig { font-size: 11vw; }
+  .st1 .fig { font-size: 15vw; }
+  .st p { font-size: 1rem; }
+  .bar { flex-direction: column; height: auto; }
+  .seg-b { min-width: 0; min-height: 72px; }
+  .bar-notes { display: none; }
+  .seg-b p.m { display: block; margin-top: 8px; font-size: 1rem; }
+  .how-head h2 { font-size: 11vw; margin-bottom: 32px; }
+  .fig-after, .fig-before { grid-column: 1 / -1; }
+  .runs { grid-template-columns: 1fr; gap: 16px; }
+  .tabs { flex-direction: row; position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 6px 0; }
+  .tabs button { width: auto; flex: 1; }
+  .runs-head .btn { width: 100%; justify-content: center; }
+  table, tbody { display: block; }
+  thead { display: none; }
+  tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 14px 16px; background: var(--surface); margin-bottom: 4px; }
+  tr[hidden] { display: none; }
+  tbody tr:nth-child(even) { background: var(--surface-2); }
+  td, tbody tr:nth-child(even) td { display: block; height: auto; padding: 0; background: none; }
+  td.t { grid-column: 1 / -1; }
+  td[data-label]::before { content: attr(data-label); display: block; font-size: 0.8125rem; color: var(--muted); }
+  .c1, .c2, .c3, .c4, .c5 { grid-column: 1 / -1; }
+  footer { padding-top: 96px; }
+  .foot { grid-template-columns: 1fr 1fr; }
+  .f5 { grid-column: 1 / -1; order: -2; min-height: 160px; }
+  .f5 p { font-size: 12vw; }
+  .f6 { grid-column: 1 / -1; order: -1; min-height: 160px; }
+  .f2 a, .cfoot a { display: inline-block; padding: 12px 0; }
+  .show button { min-height: 44px; }
+  .gh-phone { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; margin-top: 8px; background: var(--accent); color: var(--bg); font-weight: 500; text-decoration: none; }
+  .f2 { grid-column: 1; } .f4 { grid-column: 2; } .f3 { grid-column: 1; } .f1 { grid-column: 1 / -1; }
+}
+.seg-b p.m { display: none; }
+@media (min-width: 861px) { .centre .imgbox { position: absolute; inset: 0; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the comparison</a>
+
+<header class="board" aria-label="Introduction">
+  <div class="name"><h1>Image upscaling</h1><p>Photos made four or eight times larger with EDSR and LapSRN</p><a class="gh-phone" href="https://github.com/rafsunsheikh/image_upscaling">Code on GitHub</a></div>
+  <nav class="links" aria-label="Sections"><a href="#compare">Compare</a></nav>
+  <div class="links"><a href="#speed">Speed</a></div>
+  <div class="links"><a href="#how">How it works</a></div>
+  <div class="links"><a href="#runs">Every run</a></div>
+
+  <div class="rail-left">
+    <div class="tile pic"><img class="cover pix" src="img/cat_x8_input.png" width="56" height="37" alt="The tiny 56 by 37 pixel input photo of a cat, shown enlarged so each pixel is a visible square"></div>
+    <ul class="facts">
+      <li>Python, OpenCV 4 and Streamlit</li>
+      <li>Two pretrained networks</li>
+      <li>Runs on a laptop CPU</li>
+      <li>First built in 2023</li>
+      <li>MIT licence</li>
+    </ul>
+  </div>
+
+  <figure class="tile centre">
+    <div class="imgbox"><img class="cover" src="img/cat_x4_edsr.png" width="448" height="296" alt="A tabby cat's face, upscaled four times by the EDSR model from a 112 by 74 pixel copy"></div>
+    <figcaption>EDSR x4 output, 448 x 296</figcaption>
+    <div class="statement"><p>A small app that makes a photo four or eight times larger with two trained neural networks, EDSR and LapSRN.</p></div>
+  </figure>
+
+  <div class="rail-right">
+    <div class="r1"><strong>4x</strong>EDSR, sharper and slower</div>
+    <div class="r2"><strong>8x</strong>LapSRN, about ten times quicker</div>
+    <div class="r3"><strong>0.8 s</strong>112 x 74 in, 448 x 296 out</div>
+    <div class="r4"><strong>CPU</strong>No graphics card needed</div>
+    <a class="action" href="https://github.com/rafsunsheikh/image_upscaling">Get the code on GitHub
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M6 22 22 6M10 6h12v12" fill="none" stroke="currentColor" stroke-width="3"/></svg>
+    </a>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+
+<section id="compare" aria-labelledby="compare-h">
+  <div class="sec-head rise">
+    <h2 id="compare-h">Compare it yourself</h2>
+    <p>Each picture below is a real output file. I shrank a sharp photo, then asked each method to grow it back. Drag the line to wipe between two of them.</p>
+  </div>
+  <div class="show rise" style="--d:90ms">
+    <div class="stage" id="stage" style="--cut:50%">
+      <img id="imgL" class="pix" src="img/cat_x4_input.png" width="448" height="296" alt="">
+      <img id="imgR" class="top" src="img/cat_x4_edsr.png" width="448" height="296" alt="">
+      <div class="seam"></div>
+      <span class="tag l" id="tagL">Input pixels</span>
+      <span class="tag r" id="tagR">EDSR x4</span>
+    </div>
+    <div class="controls">
+      <div class="row"><span class="k" id="lab-model">Model</span>
+        <span class="seg" role="group" aria-labelledby="lab-model">
+          <button type="button" data-model="x4" aria-pressed="true">EDSR x4</button>
+          <button type="button" data-model="x8" aria-pressed="false">LapSRN x8</button>
+        </span></div>
+      <div class="row"><span class="k" id="lab-left">Left side</span>
+        <span class="seg" role="group" aria-labelledby="lab-left">
+          <button type="button" data-left="input" aria-pressed="true">Input</button>
+          <button type="button" data-left="bicubic" aria-pressed="false">Bicubic</button>
+        </span></div>
+      <div class="row"><span class="k" id="lab-right">Right side</span>
+        <span class="seg" role="group" aria-labelledby="lab-right">
+          <button type="button" data-right="model" aria-pressed="true">Model</button>
+          <button type="button" data-right="original" aria-pressed="false">Original</button>
+        </span></div>
+      <div class="row"><label for="cut">Wipe</label><input id="cut" type="range" min="0" max="100" value="50"></div>
+      <div class="row"><span class="k">Input size</span><span class="v" id="vIn">112 x 74</span></div>
+      <div class="row"><span class="k">Bicubic score</span><span class="v" id="vBic">30.21 dB</span></div>
+      <div class="row"><span class="k">Model score</span><span class="v" id="vMod">30.40 dB</span></div>
+      <div class="row"><span class="k">Upscale time</span><span class="v" id="vTime">0.83 s</span></div>
+      <p class="cfoot"><a href="results.json">All numbers as JSON</a></p>
+    </div>
+  </div>
+  <p class="under">Scores are PSNR against the sharp original: higher means closer. Bicubic is plain resizing with no network.</p>
+</section>
+
+<section id="speed" aria-labelledby="speed-h">
+  <div class="stats">
+    <div class="tile st st1 rise">
+      <span class="fig" id="s1">0.8 s</span>
+      <p>EDSR x4: a 112 x 74 photo grows to 448 x 296.</p>
+    </div>
+    <div class="st2wrap rise" style="--d:90ms">
+      <h2 id="speed-h">How long it takes</h2>
+      <div class="tile st st2">
+        <span class="fig" id="s2">0.09 s</span>
+        <p>LapSRN x8: 56 x 37 grows to 448 x 296.</p>
+      </div>
+    </div>
+    <div class="tile st st3 rise" style="--d:180ms">
+      <span class="fig" id="s3">29 s</span>
+      <p>EDSR x4 on a full 600 x 400 photo, giving 2400 x 1600.</p>
+    </div>
+  </div>
+  <p class="under">Measured on an Apple M1 Max CPU with OpenCV 4.14, median of five runs. The computer was busy with other work, and across three runs the first figure ranged from 0.83 s to 1.84 s, so read the times as rough.</p>
+</section>
+
+<section id="how" aria-labelledby="how-h">
+  <div class="how-head rise"><h2 id="how-h">One upload, four steps</h2></div>
+  <div class="bar rise" data-ui style="--d:90ms">
+    <div class="seg-b b1" style="flex-grow:174"><span>0.17 s</span><p class="m">First the app loads the model file, once.</p></div>
+    <div class="seg-b b2" style="flex-grow:1"><span>0.3 ms</span><p class="m">Then it reads the uploaded image.</p></div>
+    <div class="seg-b b3" style="flex-grow:975"><span>About 1 s</span><p class="m">Next the network rebuilds the image four times larger.</p></div>
+    <div class="seg-b b4" style="flex-grow:5"><span>5 ms</span><p class="m">Last it saves a PNG for the download button.</p></div>
+  </div>
+  <div class="bar-notes" aria-hidden="true">
+    <p style="flex-grow:174"><span>First the app loads the model file, once.</span></p>
+    <p style="flex-grow:1"><span>Then it reads the upload.</span></p>
+    <p style="flex-grow:975"><span>Next the network rebuilds the image four times larger.</span></p>
+    <p style="flex-grow:5"><span>Last it saves a PNG.</span></p>
+  </div>
+  <div class="how-app">
+    <figure class="fig-after rise">
+      <img src="img/app_fixed.png" width="760" height="670" alt="The Streamlit app after an upload: model picker, the 112 by 74 original and the 448 by 296 upscaled cat side by side, and a Download button" loading="lazy">
+      <figcaption>The app today: pick a model, upload, compare, download.</figcaption>
+    </figure>
+    <figure class="fig-before rise" style="--d:90ms">
+      <img src="img/app_before_fix.png" width="720" height="370" alt="The same app before the fixes: the cat shows in blue tones and the download step fails with an error about a numpy array" loading="lazy">
+      <figcaption>Before this release: colours swapped and the download failed.</figcaption>
+      <p class="note">OpenCV gives images in blue, green, red order, so the app now tells Streamlit that. The download now gets real PNG bytes. It also pins OpenCV below 5, because OpenCV 5 can no longer read these model files.</p>
+    </figure>
+  </div>
+</section>
+
+<section id="runs" aria-labelledby="runs-h">
+  <div class="runs-head rise">
+    <h2 id="runs-h"><span class="soft">Every run,</span>with its numbers</h2>
+    <a class="btn" href="https://github.com/rafsunsheikh/image_upscaling#how-to-run">Run it yourself</a>
+  </div>
+  <div class="runs rise" style="--d:90ms">
+    <div class="tabs" role="tablist" aria-label="Model">
+      <button type="button" role="tab" id="tab-x4" aria-controls="panel-runs" aria-selected="true" tabindex="0" data-tab="EDSR x4">EDSR<small>four times</small></button>
+      <button type="button" role="tab" id="tab-x8" aria-controls="panel-runs" aria-selected="false" tabindex="-1" data-tab="LapSRN x8">LapSRN<small>eight times</small></button>
+    </div>
+    <div id="panel-runs" role="tabpanel" aria-labelledby="tab-x4" class="tablewrap">
+      <table>
+        <thead><tr><th scope="col">Photo</th><th scope="col">Input to output</th><th scope="col">Time</th><th scope="col">Bicubic</th><th scope="col">Model</th></tr></thead>
+        <tbody id="rows">
+<tr data-model="EDSR x4"><td class="t">Cat<small>shrunk, then grown back</small></td><td data-label="Input to output">112 x 74 to 448 x 296</td><td data-label="Time">0.83 s</td><td data-label="Bicubic">30.21 dB</td><td class="win" data-label="Model">30.40 dB</td></tr>
+<tr data-model="LapSRN x8" hidden><td class="t">Cat<small>shrunk, then grown back</small></td><td data-label="Input to output">56 x 37 to 448 x 296</td><td data-label="Time">0.09 s</td><td class="win" data-label="Bicubic">27.01 dB</td><td data-label="Model">26.57 dB</td></tr>
+<tr data-model="EDSR x4"><td class="t">Coffee cup<small>shrunk, then grown back</small></td><td data-label="Input to output">150 x 100 to 600 x 400</td><td data-label="Time">1.4 s</td><td data-label="Bicubic">25.89 dB</td><td class="win" data-label="Model">26.66 dB</td></tr>
+<tr data-model="LapSRN x8" hidden><td class="t">Coffee cup<small>shrunk, then grown back</small></td><td data-label="Input to output">75 x 50 to 600 x 400</td><td data-label="Time">0.15 s</td><td data-label="Bicubic">23.65 dB</td><td class="win" data-label="Model">23.74 dB</td></tr>
+<tr data-model="EDSR x4"><td class="t">Coffee cup<small>full photo, no reference</small></td><td data-label="Input to output">600 x 400 to 2400 x 1600</td><td data-label="Time">29 s</td><td data-label="Bicubic">not measured</td><td data-label="Model">not measured</td></tr>
+<tr data-model="LapSRN x8" hidden><td class="t">Coffee cup<small>full photo, no reference</small></td><td data-label="Input to output">600 x 400 to 4800 x 3200</td><td data-label="Time">10 s</td><td data-label="Bicubic">not measured</td><td data-label="Model">not measured</td></tr>
+</tbody>
+      </table>
+    </div>
+  </div>
+  <p class="runs-note">The honest reading: EDSR beat plain bicubic resizing on both photos, by a little. LapSRN at eight times was about level with bicubic, and on the cat it scored slightly lower. Both make edges like the eye rims cleaner, but neither can invent fur that the tiny input never held.</p>
+</section>
+
+<section id="credits" aria-labelledby="credits-h">
+  <div class="sec-head rise"><h2 id="credits-h">Credits and how to run</h2></div>
+  <div class="credits">
+    <div class="tile c1 rise">
+      <h3>EDSR</h3>
+      <p>Enhanced Deep Residual Networks for Single Image Super-Resolution, by Bee Lim, Sanghyun Son, Heewon Kim, Seungjun Nah and Kyoung Mu Lee, CVPR Workshops 2017.</p>
+      <p>The <code>EDSR_x4.pb</code> file is the same file, byte for byte, as in <a href="https://github.com/Saafke/EDSR_Tensorflow">Saafke/EDSR_Tensorflow</a> (Apache 2.0).</p>
+    </div>
+    <div class="tile c2 rise" style="--d:60ms">
+      <h3>LapSRN</h3>
+      <p>Deep Laplacian Pyramid Networks for Fast and Accurate Super-Resolution, by Wei-Sheng Lai, Jia-Bin Huang, Narendra Ahuja and Ming-Hsuan Yang, CVPR 2017.</p>
+      <p>The <code>LapSRN_x8.pb</code> file is the same file, byte for byte, as in <a href="https://github.com/fannymonori/TF-LapSRN">fannymonori/TF-LapSRN</a> (Apache 2.0).</p>
+    </div>
+    <div class="tile c3 rise" style="--d:120ms">
+      <img src="img/cat_original.png" width="448" height="296" alt="The sharp original cat photo used as the reference" loading="lazy">
+      <h3>Test photos</h3>
+      <p>Chelsea the cat (CC0, Stefan van der Walt) and the coffee cup (CC0, Rachel Michetti), from the <a href="https://scikit-image.org/docs/stable/api/skimage.data.html">scikit-image sample data</a>.</p>
+    </div>
+    <div class="tile c4 rise">
+      <h3>Run it</h3>
+      <p>Python 3.11 or newer (tested on 3.14). The model files are already in the repository.</p>
+<pre><code>git clone https://github.com/rafsunsheikh/image_upscaling.git
+cd image_upscaling
+pip install -r requirements.txt
+streamlit run app.py</code></pre>
+    </div>
+    <div class="tile c5 rise" style="--d:60ms">
+      <h3>Also built on</h3>
+      <p>To make every picture and number on this page again: <code>python demo/make_demo.py</code>.</p>
+      <p>OpenCV's <code>dnn_superres</code> module (Apache 2.0) and Streamlit (Apache 2.0). Type is Stack Sans by the Stack Sans Project Authors (SIL Open Font License), served from this site.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap" aria-labelledby="foot-h">
+  <h2 id="foot-h" class="sr">About this page</h2>
+  <div class="foot">
+    <div class="tile f1">
+      <p>Made by MD Rafsun Sheikh as a learning project on image super-resolution.</p>
+      <p class="legal">Code MIT licensed. Models and photos keep their own licences, listed above.</p>
+    </div>
+    <div class="tile f2"><ul>
+      <li><a href="#compare">Compare</a></li><li><a href="#speed">Speed</a></li><li><a href="#how">How it works</a></li><li><a href="#runs">Every run</a></li><li><a href="#credits">Credits</a></li>
+    </ul></div>
+    <div class="tile f3"><p>Built 2023<br>Page 2026</p><p class="legal">No trackers, no outside requests.</p></div>
+    <div class="tile f4"><p>Source code</p><a href="https://github.com/rafsunsheikh/image_upscaling">rafsunsheikh/<wbr>image_upscaling</a></div>
+    <div class="tile f5"><p>Image upscaling</p></div>
+    <a class="tile f6 action" href="https://github.com/rafsunsheikh/image_upscaling"><span>Open the repository</span>
+      <svg width="44" height="44" viewBox="0 0 28 28" aria-hidden="true"><path d="M6 22 22 6M10 6h12v12" fill="none" stroke="currentColor" stroke-width="3"/></svg></a>
+  </div>
+</footer>
+
+<script>
+document.documentElement.classList.add("js");
+(function () {
+  var DATA = {
+    x4: { input: "112 x 74", bic: "30.21 dB", mod: "30.40 dB", time: "0.83 s", name: "EDSR x4",
+          src: { input: "img/cat_x4_input.png", bicubic: "img/cat_x4_bicubic.png", model: "img/cat_x4_edsr.png", original: "img/cat_original.png" } },
+    x8: { input: "56 x 37", bic: "27.01 dB", mod: "26.57 dB", time: "0.09 s", name: "LapSRN x8",
+          src: { input: "img/cat_x8_input.png", bicubic: "img/cat_x8_bicubic.png", model: "img/cat_x8_lapsrn.png", original: "img/cat_original.png" } }
+  };
+  var state = { model: "x4", left: "input", right: "model" };
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $("stage");
+
+  function render() {
+    var d = DATA[state.model];
+    $("imgL").src = d.src[state.left];
+    $("imgL").classList.toggle("pix", state.left === "input");
+    $("imgR").src = d.src[state.right];
+    $("tagL").textContent = state.left === "input" ? "Input pixels" : "Bicubic";
+    $("tagR").textContent = state.right === "model" ? d.name : "Sharp original";
+    $("vIn").textContent = d.input; $("vBic").textContent = d.bic; $("vMod").textContent = d.mod; $("vTime").textContent = d.time;
+    stage.setAttribute("aria-label", "Comparison: left " + $("tagL").textContent + ", right " + $("tagR").textContent);
+  }
+  stage.setAttribute("role", "img");
+  document.querySelectorAll(".seg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var key = b.dataset.model ? "model" : b.dataset.left ? "left" : "right";
+      state[key] = b.dataset[key];
+      b.parentNode.querySelectorAll("button").forEach(function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      render();
+    });
+  });
+  $("cut").addEventListener("input", function (e) { stage.style.setProperty("--cut", e.target.value + "%"); });
+  render();
+
+  function fill(model) {
+    document.querySelectorAll("#rows tr").forEach(function (tr) { tr.hidden = tr.dataset.model !== model; });
+  }
+  var tabs = Array.prototype.slice.call(document.querySelectorAll("[role=tab]"));
+  function select(t) {
+    tabs.forEach(function (o) { var on = o === t; o.setAttribute("aria-selected", String(on)); o.tabIndex = on ? 0 : -1; });
+    $("panel-runs").setAttribute("aria-labelledby", t.id);
+    fill(t.dataset.tab);
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener("click", function () { select(t); });
+    t.addEventListener("keydown", function (e) {
+      var k = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (k) { e.preventDefault(); var n = tabs[(i + k + tabs.length) % tabs.length]; n.focus(); select(n); }
+    });
+  });
+  select(tabs[0]);
+
+  var items = document.querySelectorAll(".rise");
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+    }, { rootMargin: "0px 0px -8% 0px" });
+    items.forEach(function (el) { io.observe(el); });
+  } else { items.forEach(function (el) { el.classList.add("in"); }); }
+})();
+</script>
+<noscript><style>.js .rise { opacity: 1; transform: none; }</style></noscript>
+</body>
+</html>
