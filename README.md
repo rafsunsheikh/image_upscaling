@@ -1,119 +1,91 @@
-# Image Upscaling Application
+# Image upscaling with EDSR and LapSRN
 
-This repository contains an Image Upscaling Application that utilizes deep learning models to enhance the resolution of images. The application is built using OpenCV and Streamlit, providing a simple and interactive web interface for users to upload and upscale their images.
+A small Streamlit app that makes a photo four or eight times larger with two pretrained neural networks: EDSR (x4) and LapSRN (x8). You upload a picture, pick a model, see the original and the larger copy side by side, and download the result as a PNG. It runs on an ordinary laptop CPU; no graphics card is needed.
 
-## Features
+I first built it in 2023 as a learning project on image super-resolution.
 
-- **Two Upscaling Models**: Choose between EDSR (x4) and LapSRN (x8) models.
-- **Interactive Web Interface**: Easy-to-use interface for uploading and viewing images.
-- **Image Comparison**: Display original and upscaled images side by side.
-- **Download Functionality**: Option to download the upscaled image.
+Project page: https://rafsunsheikh.github.io/image_upscaling/
 
-## Requirements
+## How to run
 
-- Python 3.7+
-- OpenCV
-- Streamlit
-- NumPy
+You need Python 3.11 or newer (tested on Python 3.14). The two model files are already in this repository, so there is nothing else to download.
 
-## Installation
-
-1. Clone the repository:
-    ```sh
-    git clone [https://github.com/your-username/image-upscaling-app.git](https://github.com/rafsunsheikh/image_upscaling.git)
-    cd image_upscaling
-    ```
-
-2. Install the required packages:
-    ```sh
-    pip install opencv-contrib-python streamlit numpy
-    ```
-
-3. Download the models and place them in the repository directory:
-    - [EDSR x4 model](https://example.com/EDSR_x4.pb)
-    - [LapSRN x8 model](https://example.com/LapSRN_x8.pb)
-
-## Usage
-
-1. Run the Streamlit app:
-    ```sh
-    streamlit run app.py
-    ```
-
-2. Open your web browser and go to `http://localhost:8501`.
-
-3. Upload an image and select the desired upscaling model. The application will display the original and upscaled images side by side. You can also download the upscaled image.
-
-## File Structure
-
-- `app.py`: Main application script.
-- `EDSR_x4.pb`: EDSR x4 upscaling model.
-- `LapSRN_x8.pb`: LapSRN x8 upscaling model.
-
-## Code Overview
-
-### `app.py`
-
-The main application script includes the following key components:
-
-- **Model Loading**: Loads the selected model based on user input.
-- **Upscaling Function**: Uses the loaded model to upscale the uploaded image.
-- **Streamlit Interface**: Handles file uploads, displays images, and provides a download button for the upscaled image.
-
-```python
-import cv2
-import numpy as np
-from cv2 import dnn_superres
-import streamlit as st
-
-# Create the SR object
-sr = dnn_superres.DnnSuperResImpl_create()
-
-# Load the desired model
-model_path_1 = "EDSR_x4.pb"
-model_path_2 = "LapSRN_x8.pb"
-model_selection = st.selectbox("Select Model", ["EDSR x4", "LapSRN x8"])
-if model_selection == "EDSR x4":
-    sr.readModel(model_path_1)
-    sr.setModel("edsr", 4)
-elif model_selection == "LapSRN x8":
-    sr.readModel(model_path_2)
-    sr.setModel("lapsrn", 8)
-
-# Function to upscale the image
-def upscale_image(image):
-    result = sr.upsample(image)
-    return result
-
-# Streamlit app
-def main():
-    st.title("Image Upscaling with " + model_selection)
-    
-    # File uploader
-    uploaded_file = st.file_uploader("Upload an image", type=["jpg", "jpeg", "png"])
-    
-    if uploaded_file is not None:
-        # Read the uploaded image
-        image = cv2.imdecode(np.frombuffer(uploaded_file.read(), np.uint8), 1)
-        
-        # Upscale the image
-        upscaled_image = upscale_image(image)
-        
-        # Display the original and upscaled images
-        st.image([image, upscaled_image], caption=["Original Image", "Upscaled Image"], width=300)
-        
-        # Save the upscaled image
-        st.markdown("### Download Upscaled Image")
-        st.download_button("Download", upscaled_image, file_name="upscaled_image.png")
-    
-if __name__ == "__main__":
-    main()
+```sh
+git clone https://github.com/rafsunsheikh/image_upscaling.git
+cd image_upscaling
+pip install -r requirements.txt
+streamlit run app.py
 ```
 
-## Contributing
+Then open http://localhost:8501, choose a model, and upload a JPG or PNG.
 
-Contributions are welcome! Please fork the repository and submit a pull request.
+**Stay on OpenCV 4.** OpenCV 5 can no longer read the TensorFlow `.pb` model files, so `requirements.txt` pins `opencv-contrib-python` below version 5. If you install OpenCV 5 anyway, the app stops with a message that says so.
 
-## License
+### Run the tests
 
-This project is licensed under the MIT License.
+```sh
+pip install pytest
+python -m pytest
+```
+
+The tests check that each model makes the picture the right size, that an unknown model name or a non-image file is refused with a clear reason, that OpenCV 5 is refused with its reason, and that the Streamlit page renders.
+
+### Make the demo pictures and numbers again
+
+```sh
+pip install scikit-image
+python demo/make_demo.py
+```
+
+This shrinks two sample photos, grows them back with plain bicubic resizing and with each model, times every step, and writes the pictures to `docs/img/` and the numbers to `docs/results.json`.
+
+## Results and limits
+
+Measured on an Apple M1 Max CPU with OpenCV 4.14 (median of five runs). The computer was busy with other work, so read the times as rough.
+
+| Photo | Model | Input to output | Time | Bicubic score | Model score |
+|---|---|---|---|---|---|
+| Cat | EDSR x4 | 112 x 74 to 448 x 296 | 0.83 s | 30.21 dB | 30.40 dB |
+| Cat | LapSRN x8 | 56 x 37 to 448 x 296 | 0.09 s | 27.01 dB | 26.57 dB |
+| Coffee cup | EDSR x4 | 150 x 100 to 600 x 400 | 1.35 s | 25.89 dB | 26.66 dB |
+| Coffee cup | LapSRN x8 | 75 x 50 to 600 x 400 | 0.15 s | 23.65 dB | 23.74 dB |
+| Coffee cup | EDSR x4 | 600 x 400 to 2400 x 1600 | 29.4 s | not measured | not measured |
+| Coffee cup | LapSRN x8 | 600 x 400 to 4800 x 3200 | 10.1 s | not measured | not measured |
+
+Scores are PSNR against the sharp original photo; higher means closer. The last two rows start from the full photo, so there is no sharper original to compare with.
+
+- EDSR beat plain bicubic resizing on both photos, by a little. LapSRN at eight times was about level with bicubic, and on the cat it scored slightly lower.
+- Neither model can invent detail that the small input never held. They make edges cleaner; they do not recover fine texture.
+- EDSR is slow on large pictures: a 600 x 400 photo took about half a minute on the CPU.
+- The app works on the whole picture in memory. Large uploads make large results (eight times wider and taller), which can use a lot of memory.
+
+## What changed in this release
+
+- Colours were swapped in the app (OpenCV gives images in blue, green, red order). The app now tells Streamlit that, so colours are right.
+- The download button crashed with "Invalid binary data format". It now gets real PNG bytes.
+- Model loading moved to `upscaler.py`, is cached, and gives clear messages for an unknown model, a file that is not an image, or OpenCV 5.
+- `stable_diffusion_upscaler.py` saved its result with OpenCV, which cannot save that kind of image object. It now uses the image's own save method. This script is separate from the app, needs `torch` and `diffusers`, and was not run for this release.
+- Added `requirements.txt`, tests, the demo script and the project page in `docs/`.
+
+## Files
+
+- `app.py`: the Streamlit app.
+- `upscaler.py`: loads a model, reads an upload, writes a PNG.
+- `EDSR_x4.pb`, `LapSRN_x8.pb`: the pretrained models (see Credits).
+- `image_upscaling_with_lapsrn.py`: an early script that upscales one picture with LapSRN.
+- `stable_diffusion_upscaler.py`: an experiment with the Stable Diffusion x4 upscaler (not used by the app).
+- `demo/make_demo.py`: makes the pictures and numbers on the project page.
+- `tests/`: the tests.
+- `docs/`: the project page.
+
+## Credits
+
+- **EDSR**: "Enhanced Deep Residual Networks for Single Image Super-Resolution" by Bee Lim, Sanghyun Son, Heewon Kim, Seungjun Nah and Kyoung Mu Lee, CVPR Workshops 2017. `EDSR_x4.pb` is the same file, byte for byte, as `models/EDSR_x4.pb` in [Saafke/EDSR_Tensorflow](https://github.com/Saafke/EDSR_Tensorflow) (Apache License 2.0).
+- **LapSRN**: "Deep Laplacian Pyramid Networks for Fast and Accurate Super-Resolution" by Wei-Sheng Lai, Jia-Bin Huang, Narendra Ahuja and Ming-Hsuan Yang, CVPR 2017. `LapSRN_x8.pb` is the same file, byte for byte, as `export/LapSRN_x8.pb` in [fannymonori/TF-LapSRN](https://github.com/fannymonori/TF-LapSRN) (Apache License 2.0).
+- **OpenCV** `dnn_superres` module (Apache License 2.0) runs the models, and **Streamlit** (Apache License 2.0) draws the app.
+- **Test photos on the project page**: "Chelsea the cat" by Stefan van der Walt and "coffee" by Rachel Michetti, both CC0, from the [scikit-image sample data](https://scikit-image.org/docs/stable/api/skimage.data.html).
+- **Type on the project page**: Stack Sans by the Stack Sans Project Authors, SIL Open Font License 1.1 (`docs/fonts/OFL.txt`).
+
+## Licence
+
+The code in this repository is under the MIT License (see `LICENSE`). The model files, photos and fonts keep their own licences, listed in Credits.
