@@ -1,0 +1,4 @@
+# OpenCV 5 can no longer read the TensorFlow .pb model files, so stay on 4.x.
+opencv-contrib-python>=4.5,<5
+numpy
+streamlit
