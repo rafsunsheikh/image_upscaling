@@ -3,7 +3,6 @@ from PIL import Image
 from io import BytesIO
 from diffusers import StableDiffusionUpscalePipeline
 import torch
-import cv2
 
 # Load the model and Scheduler
 model_id = "stabilityai/stable-diffusion-x4-upscaler"
@@ -23,5 +22,5 @@ low_res_img = get_low_res_img(url, shape)
 
 prompt = "an aesthetic butterfly"
 upscaled_image = pipeline(prompt = prompt, image = low_res_img).images[0]
-# Save the image
-cv2.imwrite("Upscaled_butterfly_stable_diffusion.png", upscaled_image)
+# Save the image (the pipeline returns a PIL image, so save it with PIL)
+upscaled_image.save("Upscaled_butterfly_stable_diffusion.png")
