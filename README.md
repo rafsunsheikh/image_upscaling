@@ -72,7 +72,7 @@ Scores are PSNR against the sharp original photo; higher means closer. The last 
 - `app.py`: the Streamlit app.
 - `upscaler.py`: loads a model, reads an upload, writes a PNG.
 - `EDSR_x4.pb`, `LapSRN_x8.pb`: the pretrained models (see Credits).
-- `image_upscaling_with_lapsrn.py`: an early script that upscales one picture with LapSRN.
+- `image_upscaling_with_lapsrn.py`: an early script that upscales one picture with LapSRN: `python image_upscaling_with_lapsrn.py photo.jpg`.
 - `stable_diffusion_upscaler.py`: an experiment with the Stable Diffusion x4 upscaler (not used by the app).
 - `demo/make_demo.py`: makes the pictures and numbers on the project page.
 - `tests/`: the tests.
